@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Music Agent Conductor</title>
+    <style>
+        body { font-family: sans-serif; background: #1a1a1a; color: #fff; padding: 20px; }
+        .control-panel { display: flex; flex-direction: column; gap: 20px; }
+        .voice-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 15px; }
+        .voice-card { background: #333; padding: 15px; border-radius: 8px; }
+        .slider-container { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; justify-content: space-between;}
+        button { padding: 10px 20px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        button.stop { background: #dc3545; }
+        input[type=range] { flex-grow: 1; }
+        select, input[type=number] { padding: 5px; background: #444; color: white; border: none; border-radius: 4px;}
+        
+        .sequencer {
+            display: grid;
+            grid-template-columns: repeat(16, 1fr);
+            gap: 2px;
+            margin-top: 10px;
+        }
+        .step {
+            height: 15px;
+            background: #222;
+            border-radius: 2px;
+        }
+        .step.active { background: #555; }
+        .step.hit { background: #007bff; }
+        .step.hit.active { background: #00ffff; box-shadow: 0 0 5px #00ffff;}
+        .progression-panel {
+            background: #222;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        .progression-grid {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            gap: 10px;
+            margin-top: 15px;
+        }
+        .chord-slot {
+            background: #444;
+            padding: 10px;
+            border-radius: 4px;
+            text-align: center;
+            border: 2px solid transparent;
+        }
+        .chord-slot.active {
+            border-color: #00ffff;
+            background: #005555;
+            box-shadow: 0 0 10px #00ffff;
+        }
+        .chord-name { font-size: 1.2em; font-weight: bold; margin-bottom: 5px; }
+    </style>
+</head>
+<body>
+    <h1>Music Agent Conductor</h1>
+    
+    <div class="control-panel">
+        <div>
+            <button onclick="start()">Start</button>
+            <button class="stop" onclick="stop()">Stop</button>
+            <span id="status">Status: Idle</span>
+        </div>
+
+        <div>
+            <label>Tempo:</label>
+            <input type="range" min="60" max="200" value="120" id="tempo-slider" oninput="updateTempo(this.value)">
+            <span id="tempo-val">120 BPM</span>
+        </div>
+
+        <div>
+            <label>Global Scale:</label>
+            <select id="scale-root" onchange="updateScale()">
+                <option value="C">C</option>
+                <option value="D">D</option>
+                <option value="E">E</option>
+                <option value="F">F</option>
+                <option value="G">G</option>
+                <option value="A">A</option>
+                <option value="B">B</option>
+            </select>
+            <select id="scale-type" onchange="updateScale()">
+                <option value="minor">Minor</option>
+                <option value="major">Major</option>
+                <option value="dorian">Dorian</option>
+                <option value="phrygian">Phrygian</option>
+                <option value="lydian">Lydian</option>
+            </select>
+        </div>
+
+        <div class="progression-panel">
+            <h3>Global Harmony Progression</h3>
+            <div style="display: flex; gap: 20px; margin-bottom: 10px; align-items: center;">
+                <button onclick="generateProgression()">🎲 Randomize Progression</button>
+                <div>
+                    <label>Harmonic Complexity:</label>
+                    <select id="complexity-select" onchange="updateComplexity(this.value)">
+                        <option value="0">Triads (Simple)</option>
+                        <option value="1">7th Chords</option>
+                        <option value="2">9th Chords (Jazz)</option>
+                        <option value="3">11th Chords (Complex)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="progression-grid" id="progression-grid">
+                <!-- Chords injected here -->
+            </div>
+        </div>
+
+        <div class="voice-controls" id="voices-container">
+            <!-- Voices will be injected here -->
+        </div>
+    </div>
+
+    <script>
+        const API_URL = "http://localhost:8000";
+        let state = { voices: [], step: 0 };
+
+        async function start() {
+            await fetch(`${API_URL}/control/start`, { method: "POST" });
+            document.getElementById("status").innerText = "Status: Playing";
+        }
+
+        async function stop() {
+            await fetch(`${API_URL}/control/stop`, { method: "POST" });
+            document.getElementById("status").innerText = "Status: Stopped";
+        }
+
+        async function updateTempo(bpm) {
+            document.getElementById("tempo-val").innerText = bpm + " BPM";
+            await fetch(`${API_URL}/control/tempo/${bpm}`, { method: "POST" });
+        }
+
+        async function updateScale() {
+            const root = document.getElementById("scale-root").value;
+            const type = document.getElementById("scale-type").value;
+            await fetch(`${API_URL}/control/scale/${root}/${type}`, { method: "POST" });
+        }
+
+        async function updateVoice(idx, param, value) {
+            await fetch(`${API_URL}/control/voice/${idx}?${param}=${value}`, { method: "POST" });
+        }
+
+        async function generateProgression() {
+            await fetch(`${API_URL}/control/progression/generate`, { method: "POST" });
+        }
+
+        async function updateComplexity(val) {
+            await fetch(`${API_URL}/control/progression/complexity/${val}`, { method: "POST" });
+        }
+
+        async function updateDuration(idx, val) {
+            await fetch(`${API_URL}/control/progression/duration/${idx}/${val}`, { method: "POST" });
+        }
+
+        function renderVoices() {
+            const container = document.getElementById("voices-container");
+            
+            state.voices.forEach((v, idx) => {
+                let card = document.getElementById(`voice-card-${idx}`);
+                
+                // 1. Create Card if it doesn't exist
+                if (!card) {
+                    card = document.createElement("div");
+                    card.id = `voice-card-${idx}`;
+                    card.className = "voice-card";
+                    card.innerHTML = `
+                        <h3>${v.name}</h3>
+                        <div class="slider-container">
+                            <label>Identity</label>
+                            <select id="voice-${idx}-identity" onchange="updateVoice(${idx}, 'identity', this.value)">
+                                <option value="straight">Straight</option>
+                                <option value="pads">Pads</option>
+                                <option value="rhythm_guitar">Rhythm Guitar</option>
+                                <option value="hypnotic">Hypnotic</option>
+                                <option value="soloist">Soloist</option>
+                                <option value="extender">Harmonic Extender</option>
+                                <option value="bass_groove">Bass Groove</option>
+                                <option value="gamelan">Gamelan (Interlocking)</option>
+                                <option value="afro_poly">Afro-Poly (12/8)</option>
+                                <option value="minimalist">Minimalist (Phasing)</option>
+                            </select>
+                        </div>
+                        <div class="slider-container">
+                            <label>Mood</label>
+                            <input type="range" min="0" max="1" step="0.1" id="voice-${idx}-mood" 
+                                   onchange="updateVoice(${idx}, 'mood', this.value)">
+                        </div>
+                        <div class="slider-container">
+                            <label>Velocity</label>
+                            <input type="range" min="0" max="127" id="voice-${idx}-velocity" 
+                                   onchange="updateVoice(${idx}, 'velocity', this.value)">
+                        </div>
+                        <div class="slider-container">
+                            <label>Octave</label>
+                            <input type="number" min="0" max="8" id="voice-${idx}-octave" 
+                                   onchange="updateVoice(${idx}, 'octave', this.value)" style="width: 50px;">
+                        </div>
+                        <div class="slider-container">
+                            <label>Active</label>
+                            <input type="checkbox" id="voice-${idx}-active" onchange="updateVoice(${idx}, 'active', this.checked)">
+                        </div>
+                        <div class="slider-container">
+                            <label>Soloist Mode</label>
+                            <input type="checkbox" id="voice-${idx}-soloist" onchange="updateVoice(${idx}, 'soloist_mode', this.checked)">
+                        </div>
+                        <div id="voice-${idx}-sequencer" class="sequencer"></div>
+                    `;
+                    container.appendChild(card);
+                }
+
+                // 2. Update Values (Only if not focused to avoid interference, mainly for sliders)
+                // For Select, checking focus is tricky, but usually just setting value if different is okay
+                // IF the user is interacting, we might skip update. 
+                // But for Select, replacing innerHTML was the killer. Setting .value is safe usually.
+                
+                const identitySelect = document.getElementById(`voice-${idx}-identity`);
+                if (identitySelect.value !== v.identity) identitySelect.value = v.identity;
+                
+                const moodInput = document.getElementById(`voice-${idx}-mood`);
+                // Only update slider if not being dragged? Simple check:
+                if (document.activeElement !== moodInput) moodInput.value = v.mood;
+                
+                const velInput = document.getElementById(`voice-${idx}-velocity`);
+                if (document.activeElement !== velInput) velInput.value = v.velocity;
+                
+                document.getElementById(`voice-${idx}-octave`).value = v.octave;
+                document.getElementById(`voice-${idx}-active`).checked = v.active;
+                document.getElementById(`voice-${idx}-soloist`).checked = v.soloist_mode;
+
+                // 3. Update Sequencer
+                const seqContainer = document.getElementById(`voice-${idx}-sequencer`);
+                
+                // Map complex sequence to 16 steps
+                let grid = new Array(16).fill(0);
+                if (v.sequence) {
+                    v.sequence.forEach(evt => {
+                        if (evt.step < 16) {
+                            grid[evt.step] = evt.duration; 
+                        }
+                    });
+                }
+                
+                // Rebuild sequencer HTML only if step changed or rhythm changed? 
+                // Actually, replacing innerHTML of the sequencer div is fast and fine.
+                let seqHTML = '';
+                for(let i=0; i<16; i++) {
+                    let classes = ['step'];
+                    if (grid[i] > 0) classes.push('hit');
+                    if (i === state.step) classes.push('active');
+                    seqHTML += `<div class="${classes.join(' ')}" title="Duration: ${grid[i]}"></div>`;
+                }
+                seqContainer.innerHTML = seqHTML;
+            });
+        }
+
+        function renderProgression() {
+            const container = document.getElementById("progression-grid");
+            container.innerHTML = "";
+            if (!state.progression) return;
+            
+            document.getElementById("complexity-select").value = state.harmonic_complexity;
+
+            state.progression.forEach((chord, idx) => {
+                const isActive = (idx === state.active_chord_idx);
+                const slot = document.createElement("div");
+                slot.className = `chord-slot ${isActive ? 'active' : ''}`;
+                
+                slot.innerHTML = `
+                    <div class="chord-name">${chord.name}</div>
+                    <div style="font-size: 0.8em; margin-top: 5px;">
+                        <label>Bars:</label>
+                        <input type="number" min="1" max="8" value="${chord.duration}" 
+                               onchange="updateDuration(${idx}, this.value)" 
+                               style="width: 40px; text-align: center;">
+                    </div>
+                `;
+                container.appendChild(slot);
+            });
+        }
+
+        async function pollStatus() {
+            try {
+                const res = await fetch(`${API_URL}/status`);
+                state = await res.json();
+                renderProgression();
+                renderVoices();
+            } catch (e) {
+                console.error("Connection lost");
+            }
+            setTimeout(pollStatus, 150); // Poll every 150ms
+        }
+
+        // Initial start
+        pollStatus();
+    </script>
+</body>
+</html>

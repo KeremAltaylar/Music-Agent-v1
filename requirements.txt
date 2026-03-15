@@ -1,0 +1,9 @@
+numpy
+python-osc
+mido
+python-rtmidi
+fastapi
+uvicorn
+websockets
+typer
+rich
